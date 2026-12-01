@@ -5,11 +5,11 @@ from pathlib import Path
 
 import numpy as np
 import sounddevice as sd
-import soundfile as sf
 import torch
+from scipy.io import wavfile
 
 from data import SR, load_features
-from models import KWT, LSTMKWS
+from models import build_models
 
 p = argparse.ArgumentParser()
 p.add_argument("--n", type=int, default=20, help="aantal opnames per commando")
@@ -20,7 +20,7 @@ norm = torch.load("results/norm.pt", weights_only=False)
 classes = norm["classes"]
 n_cls = len(classes)
 
-models = {"LSTM": LSTMKWS(n_classes=n_cls), "KWT": KWT(n_classes=n_cls)}
+models = build_models(n_cls, norm.get("model_config"))
 for name, m in models.items():
     m.load_state_dict(torch.load(f"results/{name}.pt"))
     m.eval()
@@ -42,7 +42,7 @@ for true_idx, c in enumerate(classes):
             print("  Te zacht of niets gehoord, opnieuw.")
             continue
         path = out_dir / f"{c}_{i:02d}_{int(time.time())}.wav"
-        sf.write(path, rec, SR)
+        wavfile.write(str(path), SR, rec.astype(np.float32))
 
         x = load_features(path)
         x = ((x - norm["mean"]) / norm["std"]).unsqueeze(0)

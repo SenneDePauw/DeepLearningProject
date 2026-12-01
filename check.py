@@ -5,11 +5,11 @@ import time
 from pathlib import Path
 
 import numpy as np
-import soundfile as sf
 import torch
+from scipy.io import wavfile
 
 from data import SR, get_label, load_features, norm_label
-from models import KWT, LSTMKWS
+from models import build_models
 
 p = argparse.ArgumentParser()
 p.add_argument("--dataset", help="map met datasetbestanden, bv. C:\\kws_data\\extracted")
@@ -26,7 +26,7 @@ norm = torch.load("results/norm.pt", weights_only=False)
 classes = norm["classes"]
 n_cls = len(classes)
 
-models = {"LSTM": LSTMKWS(n_classes=n_cls), "KWT": KWT(n_classes=n_cls)}
+models = build_models(n_cls, norm.get("model_config"))
 for name, m in models.items():
     m.load_state_dict(torch.load(f"results/{name}.pt"))
     m.eval()
@@ -92,7 +92,7 @@ if args.live:
                 print("  Te zacht of niets gehoord, opnieuw.\n")
                 continue
             tmp = out_dir / "_tmp.wav"
-            sf.write(tmp, rec, SR)
+            wavfile.write(str(tmp), SR, rec.astype(np.float32))
             res = predict_path(tmp)
 
             parts, tags = [], []

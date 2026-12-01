@@ -1,20 +1,20 @@
 """Data: .wav's laden -> centreren + normaliseren -> log-Mel features -> stratified split.
-Ondersteunt augmentatie en eigen opnames (--own)."""
+Ondersteunt augmentatie, eigen opnames (--own) en een 'noise'-klasse."""
 import re
 from collections import Counter
 from pathlib import Path
 
 import numpy as np
-import soundfile as sf
 import torch
 import torch.nn.functional as F
 import torchaudio
-from sklearn.model_selection import train_test_split
+from scipy.io import wavfile
 from tqdm import tqdm
 
 SR = 16000          # sample rate
 N_SAMPLES = SR      # 1 seconde per commando
 N_MELS = 40
+NOISE = "noise"     # naam van de 'geen commando'-klasse
 
 _mel = torchaudio.transforms.MelSpectrogram(
     sample_rate=SR, n_fft=480, hop_length=160, n_mels=N_MELS)
@@ -23,6 +23,36 @@ _db = torchaudio.transforms.AmplitudeToDB(top_db=80)
 
 def norm_label(s: str) -> str:
     return re.sub(r"[^a-z0-9]", "", s.lower())
+
+
+def with_noise(classes):
+    """Voeg de klasse 'noise' (achteraan) toe als die er nog niet in zit."""
+    classes = list(classes)
+    if not any(norm_label(c) == NOISE for c in classes):
+        classes.append(NOISE)
+    return classes
+
+
+def stratified_split(y, rng, val_frac=0.1, test_frac=0.1):
+    """80/10/10-split waarbij elke klasse in dezelfde verhouding in train/val/test zit."""
+    tr, va, te = [], [], []
+    for c in np.unique(y):
+        idx = np.where(y == c)[0]
+        rng.shuffle(idx)
+        n_va = max(1, int(round(len(idx) * val_frac)))
+        n_te = max(1, int(round(len(idx) * test_frac)))
+        va += idx[:n_va].tolist()
+        te += idx[n_va:n_va + n_te].tolist()
+        tr += idx[n_va + n_te:].tolist()
+    return (np.array(tr, dtype=int), np.array(va, dtype=int), np.array(te, dtype=int))
+
+
+def discover_classes(root):
+    """Alle klassemappen (mappen die direct .wav-bestanden bevatten), alfabetisch."""
+    root = Path(root)
+    names = {w.parent.name for w in root.rglob("*.wav")
+             if w.parent != root and not w.parent.name.startswith(".")}
+    return sorted(names)
 
 
 def get_label(path: Path, mode: str) -> str:
@@ -47,8 +77,18 @@ def inspect(root: str):
 
 
 def load_wave(path) -> torch.Tensor:
-    wav, sr = sf.read(str(path), dtype="float32", always_2d=True)
-    wav = torch.from_numpy(wav.mean(axis=1))
+    sr, wav = wavfile.read(str(path))
+    if wav.dtype == np.int16:
+        wav = wav.astype(np.float32) / 32768.0
+    elif wav.dtype == np.int32:
+        wav = wav.astype(np.float32) / 2147483648.0
+    elif wav.dtype == np.uint8:
+        wav = (wav.astype(np.float32) - 128.0) / 128.0
+    else:
+        wav = wav.astype(np.float32)
+    if wav.ndim == 1:
+        wav = wav[:, None]
+    wav = torch.from_numpy(np.ascontiguousarray(wav.mean(axis=1, dtype=np.float32)))
     if sr != SR:
         wav = torchaudio.functional.resample(wav, sr, SR)
     return wav
@@ -120,6 +160,91 @@ def augment_wave(wav: torch.Tensor, rng) -> torch.Tensor:
     return wav + noise
 
 
+# ---------------------------------------------------------------- noise-klasse
+def _colored_noise(rng, beta):
+    """Ruis met spectrum 1/f^beta (0 = wit, 1 = roze, 2 = bruin)."""
+    f = np.fft.rfftfreq(N_SAMPLES, 1 / SR)
+    f[0] = f[1]
+    spec = rng.standard_normal(len(f)) + 1j * rng.standard_normal(len(f))
+    x = np.fft.irfft(spec * f ** (-beta / 2), n=N_SAMPLES)
+    return torch.from_numpy((x / (np.abs(x).max() + 1e-9)).astype(np.float32))
+
+
+def synth_noise(rng) -> torch.Tensor:
+    """1 seconde synthetisch 'geen-spraak'-geluid: ruis, brom, tikken, pieptonen, wind."""
+    kind = int(rng.integers(0, 5))
+    t = np.arange(N_SAMPLES) / SR
+    if kind == 0:                                        # wit / roze / bruin
+        return _colored_noise(rng, rng.uniform(0, 2))
+    if kind == 1:                                        # brom + harmonischen
+        f0 = float(rng.choice([50.0, 60.0, 100.0]))
+        x = sum(rng.uniform(0.1, 1) * np.sin(2 * np.pi * f0 * k * t + rng.uniform(0, 6.28))
+                for k in range(1, 5))
+        return torch.from_numpy(np.asarray(x, dtype=np.float32)) + 0.1 * _colored_noise(rng, 1)
+    if kind == 2:                                        # klikken / tikken
+        x = 0.02 * _colored_noise(rng, 1)
+        for _ in range(int(rng.integers(1, 6))):
+            pos = int(rng.integers(0, N_SAMPLES - 400))
+            L = int(rng.integers(50, 400))
+            burst = torch.randn(L) * torch.exp(-torch.arange(L, dtype=torch.float32) / (L / 5))
+            x[pos:pos + L] += burst * float(rng.uniform(0.5, 1.0))
+        return x
+    if kind == 3:                                        # piepje
+        x = 0.05 * _colored_noise(rng, 0)
+        start, length = int(rng.integers(0, 8000)), int(rng.integers(2000, 8000))
+        tone = torch.from_numpy(np.sin(2 * np.pi * rng.uniform(200, 4000) * t[:length]).astype(np.float32))
+        x[start:start + length] += tone * torch.hann_window(length)
+        return x
+    # kind == 4: wind / ademhaling (traag aanzwellende bruine ruis)
+    mod = 0.5 + 0.5 * np.sin(2 * np.pi * rng.uniform(0.5, 3) * t + rng.uniform(0, 6.28))
+    return _colored_noise(rng, 2) * torch.from_numpy(mod.astype(np.float32))
+
+
+def speechlike_noise(pool, rng) -> torch.Tensor:
+    """Spraakachtig geluid dat GEEN commando is: omgekeerd, gehusseld of dooreen gemixt."""
+    w = pool[int(rng.integers(len(pool)))]
+    mode = int(rng.integers(0, 3))
+    if mode == 0:                                        # achterstevoren
+        return torch.flip(w, [0])
+    if mode == 1:                                        # in stukjes geknipt en gehusseld
+        chunks = list(torch.chunk(w, int(rng.integers(4, 9))))
+        order = rng.permutation(len(chunks))
+        return torch.cat([chunks[i] for i in order])
+    w2 = pool[int(rng.integers(len(pool)))]              # twee woorden door elkaar
+    L = max(w.numel(), w2.numel())
+    return F.pad(w, (0, L - w.numel())) + F.pad(torch.flip(w2, [0]), (L - w2.numel(), 0))
+
+
+def unknown_word_noise(pool, rng) -> torch.Tensor:
+    """Klinkt als een woord, maar is GEEN van de commando's."""
+    w = pool[int(rng.integers(len(pool)))]
+    n = w.numel()
+    mode = int(rng.integers(0, 5))
+    if mode == 0:                                        # stukje van een woord
+        L = int(rng.uniform(0.2, 0.5) * SR)
+        if n <= L:
+            return w
+        s = int(rng.integers(0, n - L))
+        return w[s:s + L]
+    if mode == 1:                                        # helft van woord A + helft van woord B
+        w2 = pool[int(rng.integers(len(pool)))]
+        return torch.cat([w[: n // 2], w2[w2.numel() // 2:]])
+    if mode == 2:                                        # veel te snel/traag = andere klank
+        f = rng.uniform(0.55, 0.8) if rng.random() < 0.5 else rng.uniform(1.3, 1.7)
+        new_len = max(int(n / f), 16)
+        return F.interpolate(w.view(1, 1, -1), size=new_len, mode="linear",
+                             align_corners=False).view(-1)
+    if mode == 3:                                        # 3 korte stukjes van verschillende woorden
+        parts = []
+        for _ in range(3):
+            x = pool[int(rng.integers(len(pool)))]
+            L = min(int(rng.uniform(0.15, 0.3) * SR), x.numel())
+            s = int(rng.integers(0, max(1, x.numel() - L)))
+            parts.append(x[s:s + L])
+        return torch.cat(parts)
+    return speechlike_noise(pool, rng)                   # omgekeerd / gehusseld / gemixt
+
+
 def make_demo_data(root: str, n=150, seed=0):
     """Nepdata: twee 'woorden' = lage vs hoge toon met ruis. Enkel om de pipeline te testen."""
     rng = np.random.default_rng(seed)
@@ -130,11 +255,14 @@ def make_demo_data(root: str, n=150, seed=0):
         for i in range(n):
             f = f0 * rng.uniform(0.8, 1.2)
             x = 0.3 * np.sin(2 * np.pi * f * t) + 0.05 * rng.standard_normal(SR)
-            sf.write(d / f"{name}_{i:04d}.wav", x.astype("float32"), SR)
+            wavfile.write(str(d / f"{name}_{i:04d}.wav"), SR, x.astype("float32"))
 
 
-def build_splits(root, classes, label_from="parent", max_per_class=500, seed=42,
-                 own=None, n_aug=2, n_own_aug=8):
+def build_splits(root, classes, label_from="parent", seed=42,
+                 own=None, n_aug=2, n_own_aug=8, max_per_class=None, n_noise=None,
+                 standardize=True):
+    """Als 'noise' in classes zit, wordt die klasse automatisch gegenereerd
+    (+ eigen opnames uit <own>/noise indien aanwezig)."""
     print("Stap 1/4: bestanden zoeken...")
     wavs = sorted(Path(root).rglob("*.wav"))
     by_label = {}
@@ -142,7 +270,8 @@ def build_splits(root, classes, label_from="parent", max_per_class=500, seed=42,
         by_label.setdefault(norm_label(get_label(w, label_from)), []).append(w)
 
     wanted = [norm_label(c) for c in classes]
-    missing = [c for c in wanted if c not in by_label]
+    has_noise = NOISE in wanted
+    missing = [c for c in wanted if c not in by_label and c != NOISE]
     if missing:
         raise SystemExit(f"Klassen {missing} niet gevonden. Beschikbaar: "
                          f"{sorted(by_label)[:30]}\nProbeer --inspect of een andere --label_from.")
@@ -150,20 +279,34 @@ def build_splits(root, classes, label_from="parent", max_per_class=500, seed=42,
     rng = np.random.default_rng(seed)
     paths, labels = [], []
     for idx, c in enumerate(wanted):
+        if c == NOISE:
+            continue
         files = list(by_label[c])
         rng.shuffle(files)
         files = files[:max_per_class]
         paths += files
         labels += [idx] * len(files)
-    print("Samples per klasse:", {classes[i]: labels.count(i) for i in range(len(classes))})
 
     print("Stap 2/4: audio laden...")
     waves = [load_wave(p) for p in tqdm(paths, desc="Audio laden", unit="bestand")]
+
+    if has_noise:
+        noise_idx = wanted.index(NOISE)
+        n_noise = n_noise or int(2.5 * len(labels) / max(1, len(classes) - 1))
+        print(f"Noise-klasse genereren: {n_noise} samples "
+              f"(20% synthetische ruis, 80% onbekend-woord-achtig geluid)")
+        pool = list(waves)
+        for _ in range(n_noise):
+            if rng.random() < 0.2 or not pool:
+                waves.append(synth_noise(rng))
+            else:
+                waves.append(unknown_word_noise(pool, rng))
+            labels.append(noise_idx)
+
+    print("Samples per klasse:", {classes[i]: labels.count(i) for i in range(len(classes))})
     y_all = np.array(labels)
 
-    idx = np.arange(len(y_all))
-    tr, tmp = train_test_split(idx, test_size=0.2, stratify=y_all, random_state=seed)
-    va, te = train_test_split(tmp, test_size=0.5, stratify=y_all[tmp], random_state=seed)
+    tr, va, te = stratified_split(y_all, rng)
 
     print(f"Stap 3/4: features maken (train x{1 + n_aug} door augmentatie)...")
     Xtr, ytr = [], []
@@ -204,7 +347,10 @@ def build_splits(root, classes, label_from="parent", max_per_class=500, seed=42,
 
     print("Stap 4/4: normaliseren...")
     Xtr = torch.stack(Xtr)
-    mean, std = Xtr.mean((0, 1)), Xtr.std((0, 1)) + 1e-5
+    if standardize:
+        mean, std = Xtr.mean((0, 1)), Xtr.std((0, 1)) + 1e-5
+    else:
+        mean, std = torch.zeros(N_MELS), torch.ones(N_MELS)
 
     def prep(X, y):
         return (torch.stack(X) - mean) / std, torch.tensor(np.array(y))

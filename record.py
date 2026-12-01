@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import sounddevice as sd
-import soundfile as sf
+from scipy.io import wavfile
 
 SR = 16000
 
@@ -41,7 +41,9 @@ while i < args.n:
     if peak < 0.02:
         print(f"  Te zacht of niets gehoord (piek {peak:.3f}). Opnieuw proberen.")
         continue
-    sf.write(folder / f"{args.label}_{start_idx + i:04d}_{int(time.time())}.wav", rec, SR)
+    wavfile.write(
+        str(folder / f"{args.label}_{start_idx + i:04d}_{int(time.time())}.wav"),
+        SR, rec.astype(np.float32))
     print(f"  Opgeslagen (piek {peak:.2f})")
     i += 1
 

@@ -1,32 +1,252 @@
 {
   "args": {
     "demo": false,
-    "data": "C:\\kws_data\\extracted",
+    "data": "/vsc-hard-mounts/leuven-data/393/vsc39392/DeepLearningProject/data/Free_ST_English",
     "inspect": false,
     "classes": [
-      "volume_up",
-      "volume_down"
+      "Alexa",
+      "Answer_call",
+      "Decline_call",
+      "Hang_up",
+      "Hey_Google",
+      "Hey_Siri",
+      "Hi_Bixby",
+      "Jump_to_first_track",
+      "Last_song",
+      "Max_volume",
+      "Mute",
+      "Next_track",
+      "OK_Google",
+      "Pause",
+      "Play",
+      "Play_from_start",
+      "Previous_track",
+      "Repeat_song",
+      "Resume",
+      "Set_volume_to_50%",
+      "Skip_song",
+      "Volume_down",
+      "Volume_up",
+      "noise"
     ],
     "label_from": "parent",
     "own": null,
-    "epochs": 20,
-    "max_per_class": 1000,
+    "epochs": 25,
     "bs": 32,
     "seed": 42,
-    "n_aug": 3
+    "n_aug": 2,
+    "require_cuda": true,
+    "tune": true
+  },
+  "training_config": {
+    "standardize": true,
+    "search": "quick-validation",
+    "search_epochs": 8,
+    "selected": {
+      "LSTM": {
+        "optimizer": "Adam",
+        "lr": 0.0003,
+        "batch_size": 32,
+        "hidden_dim": 200,
+        "dropout": 0.2,
+        "batchnorm": true
+      },
+      "KWT": {
+        "optimizer": "Adam",
+        "lr": 0.0001,
+        "batch_size": 32,
+        "hidden_dim": 200,
+        "dropout": 0.1,
+        "batchnorm": true
+      }
+    }
   },
   "results": {
     "LSTM": {
-      "acc": 0.9941520467836257,
-      "macro_f1": 0.9941512467079385,
-      "params": 60546,
-      "ms_per_pred": 1.1348539998289198
+      "best_epoch": 19,
+      "val_loss": 0.0817841020305266,
+      "val_acc": 0.9822097378277154,
+      "val_confidently_wrong": 24,
+      "selected_config": {
+        "optimizer": "Adam",
+        "lr": 0.0003,
+        "batch_size": 32,
+        "hidden_dim": 200,
+        "dropout": 0.2,
+        "batchnorm": true
+      },
+      "search_trials": [
+        {
+          "config": {
+            "optimizer": "Adam",
+            "lr": 0.0001,
+            "batch_size": 32,
+            "hidden_dim": 200,
+            "dropout": 0.2,
+            "batchnorm": true
+          },
+          "best_epoch": 8,
+          "val_loss": 0.10548735583333599,
+          "val_acc": 0.9705056179775281,
+          "val_confidently_wrong": 29
+        },
+        {
+          "config": {
+            "optimizer": "Adam",
+            "lr": 0.0003,
+            "batch_size": 32,
+            "hidden_dim": 200,
+            "dropout": 0.2,
+            "batchnorm": true
+          },
+          "best_epoch": 8,
+          "val_loss": 0.09825858249928984,
+          "val_acc": 0.9728464419475655,
+          "val_confidently_wrong": 30
+        },
+        {
+          "config": {
+            "optimizer": "Adam",
+            "lr": 0.0001,
+            "batch_size": 64,
+            "hidden_dim": 200,
+            "dropout": 0.2,
+            "batchnorm": true
+          },
+          "best_epoch": 8,
+          "val_loss": 0.12412812033396088,
+          "val_acc": 0.9667602996254682,
+          "val_confidently_wrong": 33
+        },
+        {
+          "config": {
+            "optimizer": "Adam",
+            "lr": 0.0001,
+            "batch_size": 32,
+            "hidden_dim": 100,
+            "dropout": 0.2,
+            "batchnorm": true
+          },
+          "best_epoch": 8,
+          "val_loss": 0.15432607285915578,
+          "val_acc": 0.9592696629213483,
+          "val_confidently_wrong": 34
+        },
+        {
+          "config": {
+            "optimizer": "Adam",
+            "lr": 0.0001,
+            "batch_size": 32,
+            "hidden_dim": 200,
+            "dropout": 0.1,
+            "batchnorm": true
+          },
+          "best_epoch": 8,
+          "val_loss": 0.1006187417976949,
+          "val_acc": 0.9695692883895131,
+          "val_confidently_wrong": 29
+        }
+      ],
+      "test_loss": 0.06096847303066061,
+      "acc": 0.9812734082397003,
+      "test_acc": 0.9812734082397003,
+      "macro_f1": 0.9858228278294905,
+      "test_confidently_wrong": 25,
+      "params": 560624,
+      "ms_per_pred": 2.730832709930837
     },
     "KWT": {
-      "acc": 0.9941520467836257,
-      "macro_f1": 0.9941520467836257,
-      "params": 109890,
-      "ms_per_pred": 1.21575600001961
+      "best_epoch": 25,
+      "val_loss": 0.08995551027968868,
+      "val_acc": 0.9789325842696629,
+      "val_confidently_wrong": 26,
+      "selected_config": {
+        "optimizer": "Adam",
+        "lr": 0.0001,
+        "batch_size": 32,
+        "hidden_dim": 200,
+        "dropout": 0.1,
+        "batchnorm": true
+      },
+      "search_trials": [
+        {
+          "config": {
+            "optimizer": "Adam",
+            "lr": 0.0001,
+            "batch_size": 32,
+            "hidden_dim": 200,
+            "dropout": 0.2,
+            "batchnorm": true
+          },
+          "best_epoch": 8,
+          "val_loss": 0.15820639198541306,
+          "val_acc": 0.954119850187266,
+          "val_confidently_wrong": 55
+        },
+        {
+          "config": {
+            "optimizer": "Adam",
+            "lr": 0.0003,
+            "batch_size": 32,
+            "hidden_dim": 200,
+            "dropout": 0.2,
+            "batchnorm": true
+          },
+          "best_epoch": 8,
+          "val_loss": 0.16386751319396864,
+          "val_acc": 0.9569288389513109,
+          "val_confidently_wrong": 51
+        },
+        {
+          "config": {
+            "optimizer": "Adam",
+            "lr": 0.0001,
+            "batch_size": 64,
+            "hidden_dim": 200,
+            "dropout": 0.2,
+            "batchnorm": true
+          },
+          "best_epoch": 6,
+          "val_loss": 0.16797559635804388,
+          "val_acc": 0.952247191011236,
+          "val_confidently_wrong": 50
+        },
+        {
+          "config": {
+            "optimizer": "Adam",
+            "lr": 0.0001,
+            "batch_size": 32,
+            "hidden_dim": 100,
+            "dropout": 0.2,
+            "batchnorm": true
+          },
+          "best_epoch": 8,
+          "val_loss": 0.21407336359390158,
+          "val_acc": 0.9386704119850188,
+          "val_confidently_wrong": 64
+        },
+        {
+          "config": {
+            "optimizer": "Adam",
+            "lr": 0.0001,
+            "batch_size": 32,
+            "hidden_dim": 200,
+            "dropout": 0.1,
+            "batchnorm": true
+          },
+          "best_epoch": 8,
+          "val_loss": 0.10638249258088708,
+          "val_acc": 0.9695692883895131,
+          "val_confidently_wrong": 36
+        }
+      ],
+      "test_loss": 0.06316666588996457,
+      "acc": 0.9808052434456929,
+      "test_acc": 0.9808052434456929,
+      "macro_f1": 0.984805893509909,
+      "test_confidently_wrong": 23,
+      "params": 1043624,
+      "ms_per_pred": 4.870082559064031
     }
   }
 }
