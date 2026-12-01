@@ -28,6 +28,10 @@ testset (80/10/10). De uitvoer komt in `results/` (modellen, resultaten en confu
 matrices). Het SLURM-script laadt de benodigde modules via `module load`; `pip install`
 is niet nodig.
 
+De `noise`-klasse wordt tijdens de training synthetisch gegenereerd met willekeurige
+achtergrondgeluiden. Er worden geen fragmenten van de commando-opnames gebruikt als
+noise-voorbeelden.
+
 Training gebruikt gestandaardiseerde invoer, BatchNorm, Adam (learning rate `1e-4`),
 batch size `32`, hidden dimension `200` en dropout `0.2`. Per model wordt het epoch met
 de laagste validatie-loss bewaard; de testset wordt pas na alle training gebruikt voor

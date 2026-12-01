@@ -200,51 +200,6 @@ def synth_noise(rng) -> torch.Tensor:
     return _colored_noise(rng, 2) * torch.from_numpy(mod.astype(np.float32))
 
 
-def speechlike_noise(pool, rng) -> torch.Tensor:
-    """Spraakachtig geluid dat GEEN commando is: omgekeerd, gehusseld of dooreen gemixt."""
-    w = pool[int(rng.integers(len(pool)))]
-    mode = int(rng.integers(0, 3))
-    if mode == 0:                                        # achterstevoren
-        return torch.flip(w, [0])
-    if mode == 1:                                        # in stukjes geknipt en gehusseld
-        chunks = list(torch.chunk(w, int(rng.integers(4, 9))))
-        order = rng.permutation(len(chunks))
-        return torch.cat([chunks[i] for i in order])
-    w2 = pool[int(rng.integers(len(pool)))]              # twee woorden door elkaar
-    L = max(w.numel(), w2.numel())
-    return F.pad(w, (0, L - w.numel())) + F.pad(torch.flip(w2, [0]), (L - w2.numel(), 0))
-
-
-def unknown_word_noise(pool, rng) -> torch.Tensor:
-    """Klinkt als een woord, maar is GEEN van de commando's."""
-    w = pool[int(rng.integers(len(pool)))]
-    n = w.numel()
-    mode = int(rng.integers(0, 5))
-    if mode == 0:                                        # stukje van een woord
-        L = int(rng.uniform(0.2, 0.5) * SR)
-        if n <= L:
-            return w
-        s = int(rng.integers(0, n - L))
-        return w[s:s + L]
-    if mode == 1:                                        # helft van woord A + helft van woord B
-        w2 = pool[int(rng.integers(len(pool)))]
-        return torch.cat([w[: n // 2], w2[w2.numel() // 2:]])
-    if mode == 2:                                        # veel te snel/traag = andere klank
-        f = rng.uniform(0.55, 0.8) if rng.random() < 0.5 else rng.uniform(1.3, 1.7)
-        new_len = max(int(n / f), 16)
-        return F.interpolate(w.view(1, 1, -1), size=new_len, mode="linear",
-                             align_corners=False).view(-1)
-    if mode == 3:                                        # 3 korte stukjes van verschillende woorden
-        parts = []
-        for _ in range(3):
-            x = pool[int(rng.integers(len(pool)))]
-            L = min(int(rng.uniform(0.15, 0.3) * SR), x.numel())
-            s = int(rng.integers(0, max(1, x.numel() - L)))
-            parts.append(x[s:s + L])
-        return torch.cat(parts)
-    return speechlike_noise(pool, rng)                   # omgekeerd / gehusseld / gemixt
-
-
 def make_demo_data(root: str, n=150, seed=0):
     """Nepdata: twee 'woorden' = lage vs hoge toon met ruis. Enkel om de pipeline te testen."""
     rng = np.random.default_rng(seed)
@@ -293,14 +248,9 @@ def build_splits(root, classes, label_from="parent", seed=42,
     if has_noise:
         noise_idx = wanted.index(NOISE)
         n_noise = n_noise or int(2.5 * len(labels) / max(1, len(classes) - 1))
-        print(f"Noise-klasse genereren: {n_noise} samples "
-              f"(20% synthetische ruis, 80% onbekend-woord-achtig geluid)")
-        pool = list(waves)
+        print(f"Noise-klasse genereren: {n_noise} samples synthetische willekeurige ruis")
         for _ in range(n_noise):
-            if rng.random() < 0.2 or not pool:
-                waves.append(synth_noise(rng))
-            else:
-                waves.append(unknown_word_noise(pool, rng))
+            waves.append(synth_noise(rng))
             labels.append(noise_idx)
 
     print("Samples per klasse:", {classes[i]: labels.count(i) for i in range(len(classes))})
